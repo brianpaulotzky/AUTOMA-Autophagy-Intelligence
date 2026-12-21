@@ -133,6 +133,31 @@ for noise in [0,3,6,12]:
         ss=sr/ts if name=="hour_normalized" else sr
         stress.append(dict(noise_sd=noise,anomaly_magnitude=magnitude,forecast_rmse=float(np.sqrt(np.mean((noisy-pred)**2))),**anomaly_metrics(ss,ss>=threshold)))
 result["robustness_v33"]=dict(scenarios=stress,seconds=time.perf_counter()-stress_start,method="Fixed model and threshold; additional measurement noise and injected target shifts on held-out genes; no retraining")
+# V3.4: perturb historical inputs only, reconstruct causal features.
+input_start=time.perf_counter()
+input_rng=np.random.default_rng(48)
+input_results=[]
+original=d.iloc[te][["gene","hour","activity"]].copy().reset_index(drop=True)
+for noise in [0,3,6,12]:
+    for missing in [0,.1,.25,.4]:
+        hist=original.copy()
+        hist["activity"]=np.clip(hist.activity.to_numpy()+input_rng.normal(0,noise,len(hist)),0,100)
+        mask=input_rng.random(len(hist))<missing
+        hist.loc[mask,"activity"]=np.nan
+        # Forward fill only; initial missing values use a fit-only median.
+        hist["activity"]=hist.groupby("gene").activity.ffill().fillna(float(d.iloc[fit].activity.median()))
+        hg=hist.groupby("gene")
+        hist["lag1"]=hg.activity.shift(1).fillna(hist.activity)
+        hist["lag2"]=hg.activity.shift(2).fillna(hist.lag1)
+        hist["rolling3"]=hg.activity.transform(lambda s:s.rolling(3,min_periods=1).mean())
+        hist["delta"]=hist.activity-hist.lag1
+        hist["replenished"]=(hist.hour>=12).astype(int)
+        hist["rolling5"]=hg.activity.transform(lambda s:s.rolling(5,min_periods=1).mean())
+        hist["std5"]=hg.activity.transform(lambda s:s.rolling(5,min_periods=1).std()).fillna(0)
+        hist["expanding"]=hg.activity.transform(lambda s:s.expanding().mean())
+        hp=search.predict(hist[list(w.columns)])
+        input_results.append(dict(noise_sd=noise,missing_fraction=missing,actual_missing_fraction=float(mask.mean()),**metrics(hp)))
+result["input_resilience_v34"]=dict(scenarios=input_results,seconds=time.perf_counter()-input_start,method="Causal forward fill and fit-only median fallback; fixed model; unperturbed held-out targets")
 # Native TreeSHAP contributions on a deterministic held-out sample.
 sample=w.iloc[te].sample(n=min(2000,len(te)),random_state=45)
 booster=search.best_estimator_.get_booster()
