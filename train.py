@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 from sklearn.model_selection import GroupKFold, GridSearchCV
-from xgboost import XGBRegressor
+from xgboost import XGBRegressor, DMatrix
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.ensemble import RandomForestRegressor, IsolationForest
 from sklearn.metrics import average_precision_score, roc_auc_score, precision_score, recall_score, f1_score
@@ -87,6 +87,16 @@ flag=detector.predict(a_test)==-1
 def anomaly_metrics(s,f):
     return dict(pr_auc=average_precision_score(labels,s),roc_auc=roc_auc_score(labels,s),precision=precision_score(labels,f,zero_division=0),recall=recall_score(labels,f),f1=f1_score(labels,f))
 result["anomaly_detection"]=dict(isolation_forest=anomaly_metrics(score,flag),residual_baseline=anomaly_metrics(np.abs(test_res),np.abs(test_res)>np.quantile(np.abs(cal_res),.95)),training_seconds=duration,injected_anomalies=int(labels.sum()),test_observations=len(labels),challenge="Synthetic next-hour spikes and drops; detection after observation, not prospective diagnosis")
+# Native TreeSHAP contributions on a deterministic held-out sample.
+sample=w.iloc[te].sample(n=min(2000,len(te)),random_state=45)
+booster=search.best_estimator_.get_booster()
+t=time.perf_counter()
+contrib=booster.predict(DMatrix(sample),pred_contribs=True)
+explain_seconds=time.perf_counter()-t
+expected=search.predict(sample)
+assert np.allclose(contrib.sum(axis=1),expected,atol=1e-3)
+importance=np.abs(contrib[:,:-1]).mean(axis=0)
+result["explainability"]=dict(method="Native XGBoost TreeSHAP",sample_size=len(sample),seconds=explain_seconds,mean_absolute_shap=[dict(feature=str(name),value=float(value)) for name,value in sorted(zip(sample.columns,importance),key=lambda pair:-pair[1])],example=dict(prediction=float(expected[0]),base_value=float(contrib[0,-1]),contributions=[dict(feature=str(name),value=float(value)) for name,value in zip(sample.columns,contrib[0,:-1])]),max_additivity_error=float(np.max(np.abs(contrib.sum(axis=1)-expected))))
 Path("results").mkdir(exist_ok=True)
 Path("results/metrics.json").write_text(json.dumps(result,indent=2))
 print(json.dumps(result,indent=2))
