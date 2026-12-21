@@ -1,0 +1,30 @@
+name: AUTOMA synthetic benchmark
+on:
+  push:
+    paths:
+      - simulate.py
+      - train.py
+      - .github/workflows/synthetic.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas==2.2.3 scikit-learn==1.6.1 numpy==2.2.3
+      - run: python simulate.py
+      - run: python train.py synthetic.csv
+      - run: |
+          python -c 'import json; p="results/metrics.json"; d=json.load(open(p)); d["data_source"]="synthetic"; open(p,"w").write(json.dumps(d,indent=2))'
+          echo '### Synthetic benchmark (not biological validation)' >> "$GITHUB_STEP_SUMMARY"
+          cat results/metrics.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-benchmark
+          path: results/metrics.json
