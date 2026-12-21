@@ -118,6 +118,21 @@ for i in np.argsort(-selected)[:50]:
     ratio=float(selected[i]/max(threshold,1e-9))
     examples.append(dict(gene=str(d.gene.iloc[te[i]]),hour=int(th[i]+1),observed=float(actual[i]),predicted=float(pred[i]),residual=float(test_res[i]),score=float(selected[i]),severity="critical" if ratio>=2 else "high" if ratio>=1.5 else "moderate" if ratio>=1 else "low",injected=bool(labels[i])))
 result["anomaly_v31"]=dict(anomaly_metrics(selected,alerts),method=name,threshold=threshold,calibration_precision=pcal,calibration_recall=rcal,seconds=time.perf_counter()-t,false_positives=int(np.sum(alerts & (labels==0))),true_positives=int(np.sum(alerts & (labels==1))),false_negatives=int(np.sum(~alerts & (labels==1))),curve=[dict(recall=float(rr[i]),precision=float(pp[i])) for i in points],examples=examples)
+# V3.3 fixed-model stress tests on held-out genes.
+stress_start=time.perf_counter()
+stress_rng=np.random.default_rng(47)
+stress=[]
+for noise in [0,3,6,12]:
+    for magnitude in [5,10,20,30]:
+        clean=y.iloc[te].to_numpy()
+        noisy=np.clip(clean+stress_rng.normal(0,noise,len(clean)),0,100)
+        observed=noisy.copy()
+        observed[idx]+=np.where(observed[idx]>50,-1,1)*magnitude
+        observed=np.clip(observed,0,100)
+        sr=np.abs(observed-pred)
+        ss=sr/ts if name=="hour_normalized" else sr
+        stress.append(dict(noise_sd=noise,anomaly_magnitude=magnitude,forecast_rmse=float(np.sqrt(np.mean((noisy-pred)**2))),**anomaly_metrics(ss,ss>=threshold)))
+result["robustness_v33"]=dict(scenarios=stress,seconds=time.perf_counter()-stress_start,method="Fixed model and threshold; additional measurement noise and injected target shifts on held-out genes; no retraining")
 # Native TreeSHAP contributions on a deterministic held-out sample.
 sample=w.iloc[te].sample(n=min(2000,len(te)),random_state=45)
 booster=search.best_estimator_.get_booster()
