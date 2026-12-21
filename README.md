@@ -8,34 +8,32 @@ AUTOMA is an end-to-end research engineering platform for forecasting next-hour 
 
 > All reported results are synthetic engineering benchmarks, not biological or clinical validation.
 
-## Key results — V3.1
+<!-- BENCHMARK:START -->
+## Latest synthetic benchmark
+
+[Benchmark workflow](https://github.com/brianpaulotzky/AUTOMA-Autophagy-Intelligence/actions/runs/50840187092)
 
 | Metric | Result |
 |---|---:|
-| Tuned XGBoost R² | 0.9375 |
+| Forecast R² | 0.9375 |
 | MAE / RMSE | 3.7616 / 4.9524 |
-| Adaptive anomaly average precision | 0.9471 |
-| Adaptive anomaly ROC-AUC | 0.9913 |
+| Average precision / ROC-AUC | 0.9471 / 0.9913 |
 | Alert precision / recall | 88.25% / 89.50% |
 | F1 | 0.8887 |
-| False positives / true positives / false negatives | 134 / 1006 / 118 |
-| Tuning time / TreeSHAP time | 20.03 s / 4.16 s |
+| Tuning / SHAP seconds | 21.61 / 4.10 |
 
-### Forecast performance
+![Forecast RMSE](docs/forecast-rmse.svg)
 
-![Verified forecast RMSE](docs/forecast-rmse.svg)
+![Anomaly performance](docs/anomaly-performance.svg)
 
-### Anomaly detection
+![TreeSHAP](docs/shap-importance.svg)
 
-![Verified anomaly performance](docs/anomaly-performance.svg)
+![Target robustness](docs/target-robustness.svg)
 
-Calibration-selected hour-normalized residuals increased precision from 49.22% to 88.25%, while recall declined from 98.13% to 89.50%. The 90% recall target was narrowly missed. PR-AUC is reported as average precision.
+![Input resilience](docs/input-resilience.svg)
 
-### Explainable AI
-
-![Verified TreeSHAP importance](docs/shap-importance.svg)
-
-Native TreeSHAP explains predictions on 2,000 held-out observations. Importance reflects model associations, not biological causality.
+All results are synthetic. Feature importance is not causal evidence.
+<!-- BENCHMARK:END -->
 
 ## Architecture
 
@@ -68,4 +66,4 @@ python train.py synthetic.csv
 
 Synthetic curves and injected anomalies simplify real experimental biology. The fixed nutrient phase and simulated noise may inflate performance. Severity labels are engineering categories. No human fasting or clinical recommendations are supported. Next: downloadable research reports, robustness under distribution shifts, independent experimental validation, and browser interaction testing.
 
-Visuals are static snapshots of verified run #18, not automatically refreshed live metrics.
+Benchmark visuals are refreshed by successful deployment workflows.
