@@ -98,5 +98,18 @@ assert np.allclose(contrib.sum(axis=1),expected,atol=1e-3)
 importance=np.abs(contrib[:,:-1]).mean(axis=0)
 result["explainability"]=dict(method="Native XGBoost TreeSHAP",sample_size=len(sample),seconds=explain_seconds,mean_absolute_shap=[dict(feature=str(name),value=float(value)) for name,value in sorted(zip(sample.columns,importance),key=lambda pair:-pair[1])],example=dict(prediction=float(expected[0]),base_value=float(contrib[0,-1]),contributions=[dict(feature=str(name),value=float(value)) for name,value in zip(sample.columns,contrib[0,:-1])]),max_additivity_error=float(np.max(np.abs(contrib.sum(axis=1)-expected))))
 Path("results").mkdir(exist_ok=True)
+# Export the fitted trees for dependency-free browser inference.
+trees=[json.loads(tree) for tree in booster.get_dump(dump_format="json")]
+def tree_value(node,row):
+    while "leaf" not in node:
+        value=row[node["split"]]
+        child=node["missing"] if pd.isna(value) else node["yes"] if value<node["split_condition"] else node["no"]
+        node=next(n for n in node["children"] if n["nodeid"]==child)
+    return node["leaf"]
+probe=sample.iloc[:20]
+sums=np.array([sum(tree_value(tree,row) for tree in trees) for _,row in probe.iterrows()])
+bias=float(search.predict(probe)[0]-sums[0])
+assert np.allclose(sums+bias,search.predict(probe),atol=1e-3)
+result["browser_model"]=dict(features=list(w.columns),bias=bias,trees=trees,interval_half_width=q,parity_examples=[dict(features=row.to_dict(),prediction=float(p)) for (_,row),p in zip(probe.iterrows(),search.predict(probe))])
 Path("results/metrics.json").write_text(json.dumps(result,indent=2))
-print(json.dumps(result,indent=2))
+print(json.dumps({k:v for k,v in result.items() if k!="browser_model"},indent=2))
