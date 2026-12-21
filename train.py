@@ -5,7 +5,8 @@ import numpy as np
 from sklearn.model_selection import GroupKFold, GridSearchCV
 from xgboost import XGBRegressor
 from sklearn.model_selection import GroupShuffleSplit
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import RandomForestRegressor, IsolationForest
+from sklearn.metrics import average_precision_score, roc_auc_score, precision_score, recall_score, f1_score
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 p=argparse.ArgumentParser()
@@ -65,6 +66,27 @@ rank=min(len(scores),int(np.ceil((len(scores)+1)*.9)))
 q=float(np.sort(scores)[rank-1])
 covered=np.abs(y.iloc[te].to_numpy()-pred)<=q
 result["xgboost_tuned"]=dict(metrics(pred),training_seconds=duration,best_params=search.best_params_,cv_rmse=-search.best_score_,calibration_genes=len(scores),interval_half_width=q,point_coverage=float(covered.mean()),gene_coverage=float(pd.Series(covered).groupby(d.gene.iloc[te].to_numpy()).all().mean()),fit_genes=int(d.gene.iloc[fit].nunique()))
+# Synthetic anomaly challenge: inject abnormal next-hour measurements only on held-out genes.
+rng=np.random.default_rng(44)
+actual=y.iloc[te].to_numpy().copy()
+labels=np.zeros(len(actual),dtype=int)
+idx=rng.choice(len(actual),size=int(.05*len(actual)),replace=False)
+labels[idx]=1
+actual[idx]+=np.where(actual[idx]>50,-1,1)*rng.uniform(15,35,len(idx))
+actual=np.clip(actual,0,100)
+cal_res=y.iloc[cal].to_numpy()-search.predict(w.iloc[cal])
+test_res=actual-pred
+a_cal=np.column_stack([cal_res,np.abs(cal_res),w.iloc[cal].hour])
+a_test=np.column_stack([test_res,np.abs(test_res),w.iloc[te].hour])
+detector=IsolationForest(n_estimators=100,contamination=.05,random_state=42,n_jobs=2)
+t=time.perf_counter()
+detector.fit(a_cal)
+duration=time.perf_counter()-t
+score=-detector.score_samples(a_test)
+flag=detector.predict(a_test)==-1
+def anomaly_metrics(s,f):
+    return dict(pr_auc=average_precision_score(labels,s),roc_auc=roc_auc_score(labels,s),precision=precision_score(labels,f,zero_division=0),recall=recall_score(labels,f),f1=f1_score(labels,f))
+result["anomaly_detection"]=dict(isolation_forest=anomaly_metrics(score,flag),residual_baseline=anomaly_metrics(np.abs(test_res),np.abs(test_res)>np.quantile(np.abs(cal_res),.95)),training_seconds=duration,injected_anomalies=int(labels.sum()),test_observations=len(labels),challenge="Synthetic next-hour spikes and drops; detection after observation, not prospective diagnosis")
 Path("results").mkdir(exist_ok=True)
 Path("results/metrics.json").write_text(json.dumps(result,indent=2))
 print(json.dumps(result,indent=2))
