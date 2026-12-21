@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install pandas==2.2.3 scikit-learn==1.6.1 numpy==2.2.3
+      - run: pip install pandas==2.2.3 scikit-learn==1.6.1 numpy==2.2.3 xgboost==2.1.4
       - run: python simulate.py && python train.py synthetic.csv
       - run: |
           python -c 'import json; d=json.load(open("results/metrics.json")); d["data_source"]="synthetic"; json.dump(d,open("site/metrics.json","w"),indent=2)'
