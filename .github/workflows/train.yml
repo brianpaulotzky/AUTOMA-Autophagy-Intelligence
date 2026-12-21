@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install pandas==2.2.3 scikit-learn==1.6.1
+      - run: pip install pandas==2.2.3 scikit-learn==1.6.1 xgboost==2.1.4
       - name: Acquire research data
         env:
           CSV_URL: ${{ inputs.csv_url }}
