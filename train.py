@@ -1,6 +1,8 @@
 import argparse, json, time
 from pathlib import Path
 import pandas as pd
+import numpy as np
+from sklearn.model_selection import GroupKFold, GridSearchCV
 from xgboost import XGBRegressor
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.ensemble import RandomForestRegressor
@@ -21,6 +23,9 @@ d["lag2"]=g.activity.shift(2).fillna(d.lag1)
 d["rolling3"]=g.activity.transform(lambda s:s.rolling(3,min_periods=1).mean())
 d["delta"]=d.activity-d.lag1
 d["replenished"]=(d.hour>=12).astype(int)
+d["rolling5"]=g.activity.transform(lambda s:s.rolling(5,min_periods=1).mean())
+d["std5"]=g.activity.transform(lambda s:s.rolling(5,min_periods=1).std()).fillna(0)
+d["expanding"]=g.activity.transform(lambda s:s.expanding().mean())
 d["target"]=g.activity.shift(-1)
 d["next_hour"]=g.hour.shift(-1)
 d=d.loc[d.next_hour-d.hour==1].dropna()
@@ -43,6 +48,23 @@ for name, model in [("random_forest_temporal",RandomForestRegressor(n_estimators
     result[name]=metrics(model.predict(z.iloc[te]))
     result[name]["training_seconds"]=duration
 assert not set(d.iloc[tr].gene)&set(d.iloc[te].gene)
+# Tune on fit genes only; reserve separate calibration genes for uncertainty.
+fit,cal=next(GroupShuffleSplit(n_splits=1,test_size=.2,random_state=43).split(z.iloc[tr],y.iloc[tr],d.gene.iloc[tr]))
+fit,cal=tr[fit],tr[cal]
+assert not set(d.gene.iloc[fit]) & set(d.gene.iloc[cal])
+w=d[features+["rolling5","std5","expanding"]]
+search=GridSearchCV(XGBRegressor(n_jobs=2,random_state=42,tree_method="hist"),{"max_depth":[3,5,7],"n_estimators":[200,400],"learning_rate":[.04,.08]},cv=GroupKFold(3),scoring="neg_root_mean_squared_error",n_jobs=1)
+t=time.perf_counter()
+search.fit(w.iloc[fit],y.iloc[fit],groups=d.gene.iloc[fit])
+duration=time.perf_counter()-t
+pred=search.predict(w.iloc[te])
+residual=np.abs(y.iloc[cal].to_numpy()-search.predict(w.iloc[cal]))
+# Calibrate on maximum residual per gene for simultaneous trajectory coverage.
+scores=pd.Series(residual).groupby(d.gene.iloc[cal].to_numpy()).max().to_numpy()
+rank=min(len(scores),int(np.ceil((len(scores)+1)*.9)))
+q=float(np.sort(scores)[rank-1])
+covered=np.abs(y.iloc[te].to_numpy()-pred)<=q
+result["xgboost_tuned"]=dict(metrics(pred),training_seconds=duration,best_params=search.best_params_,cv_rmse=-search.best_score_,calibration_genes=len(scores),interval_half_width=q,point_coverage=float(covered.mean()),gene_coverage=float(pd.Series(covered).groupby(d.gene.iloc[te].to_numpy()).all().mean()),fit_genes=int(d.gene.iloc[fit].nunique()))
 Path("results").mkdir(exist_ok=True)
 Path("results/metrics.json").write_text(json.dumps(result,indent=2))
 print(json.dumps(result,indent=2))
