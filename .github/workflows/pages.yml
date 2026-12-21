@@ -1,0 +1,40 @@
+name: AUTOMA Pages
+on:
+  push:
+    branches: [main]
+    paths: [site/**, train.py, simulate.py, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas==2.2.3 scikit-learn==1.6.1 numpy==2.2.3
+      - run: python simulate.py && python train.py synthetic.csv
+      - run: |
+          python -c 'import json; d=json.load(open("results/metrics.json")); d["data_source"]="synthetic"; json.dump(d,open("site/metrics.json","w"),indent=2)'
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
