@@ -87,6 +87,37 @@ flag=detector.predict(a_test)==-1
 def anomaly_metrics(s,f):
     return dict(pr_auc=average_precision_score(labels,s),roc_auc=roc_auc_score(labels,s),precision=precision_score(labels,f,zero_division=0),recall=recall_score(labels,f),f1=f1_score(labels,f))
 result["anomaly_detection"]=dict(isolation_forest=anomaly_metrics(score,flag),residual_baseline=anomaly_metrics(np.abs(test_res),np.abs(test_res)>np.quantile(np.abs(cal_res),.95)),training_seconds=duration,injected_anomalies=int(labels.sum()),test_observations=len(labels),challenge="Synthetic next-hour spikes and drops; detection after observation, not prospective diagnosis")
+# V3.1: choose detector and threshold exclusively on calibration genes.
+from sklearn.metrics import precision_recall_curve
+t=time.perf_counter()
+cp=search.predict(w.iloc[cal])
+ca=y.iloc[cal].to_numpy().copy()
+cl=np.zeros(len(ca),dtype=int)
+crng=np.random.default_rng(46)
+ci=crng.choice(len(ca),int(.05*len(ca)),replace=False)
+cl[ci]=1
+ca[ci]+=np.where(ca[ci]>50,-1,1)*crng.uniform(15,35,len(ci))
+ca=np.clip(ca,0,100)
+ch=w.iloc[cal].hour.to_numpy().astype(int)
+th=w.iloc[te].hour.to_numpy().astype(int)
+scales={int(h):max(1.,float(np.median(np.abs(cal_res[ch==h])))) for h in np.unique(ch)}
+cs=np.array([scales.get(h,1.) for h in ch])
+ts=np.array([scales.get(h,1.) for h in th])
+candidates=[]
+for name,cscore,tscore in [("absolute_residual",np.abs(ca-cp),np.abs(test_res)),("hour_normalized",np.abs(ca-cp)/cs,np.abs(test_res)/ts)]:
+    pp,rr,tt=precision_recall_curve(cl,cscore)
+    eligible=np.flatnonzero(rr[:-1]>=.90)
+    k=eligible[np.argmax(pp[eligible])]
+    candidates.append((float(pp[k]),float(rr[k]),name,float(tt[k]),tscore))
+pcal,rcal,name,threshold,selected=max(candidates,key=lambda a:(a[0],a[1]))
+alerts=selected>=threshold
+pp,rr,_=precision_recall_curve(labels,selected)
+points=np.linspace(0,len(pp)-1,min(150,len(pp)),dtype=int)
+examples=[]
+for i in np.argsort(-selected)[:50]:
+    ratio=float(selected[i]/max(threshold,1e-9))
+    examples.append(dict(gene=str(d.gene.iloc[te[i]]),hour=int(th[i]+1),observed=float(actual[i]),predicted=float(pred[i]),residual=float(test_res[i]),score=float(selected[i]),severity="critical" if ratio>=2 else "high" if ratio>=1.5 else "moderate" if ratio>=1 else "low",injected=bool(labels[i])))
+result["anomaly_v31"]=dict(anomaly_metrics(selected,alerts),method=name,threshold=threshold,calibration_precision=pcal,calibration_recall=rcal,seconds=time.perf_counter()-t,false_positives=int(np.sum(alerts & (labels==0))),true_positives=int(np.sum(alerts & (labels==1))),false_negatives=int(np.sum(~alerts & (labels==1))),curve=[dict(recall=float(rr[i]),precision=float(pp[i])) for i in points],examples=examples)
 # Native TreeSHAP contributions on a deterministic held-out sample.
 sample=w.iloc[te].sample(n=min(2000,len(te)),random_state=45)
 booster=search.best_estimator_.get_booster()
