@@ -2,7 +2,7 @@ name: AUTOMA Pages
 on:
   push:
     branches: [main]
-    paths: [site/**, train.py, simulate.py, .github/workflows/pages.yml]
+    paths: [site/**, train.py, simulate.py, report.py, .github/workflows/pages.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,13 @@ jobs:
       - run: python simulate.py && python train.py synthetic.csv
       - run: |
           python -c 'import json; d=json.load(open("results/metrics.json")); d["data_source"]="synthetic"; json.dump(d,open("site/metrics.json","w"),indent=2)'
+      - run: python report.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portfolio-report
+          path: |
+            README.md
+            docs/*.svg
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -38,3 +45,26 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+  publish-report:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source is still current
+        run: |
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: portfolio-report
+          path: .
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/*.svg
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh verified synthetic benchmark visuals"
+            git push origin HEAD:main
+          fi
