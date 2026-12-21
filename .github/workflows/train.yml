@@ -1,0 +1,29 @@
+name: AUTOMA benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      csv_url:
+        description: HTTPS URL of verified normalized AutoDRY CSV (gene,hour,activity)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas==2.2.3 scikit-learn==1.6.1
+      - name: Acquire research data
+        env:
+          CSV_URL: ${{ inputs.csv_url }}
+        run: curl --fail --location --proto '=https' --max-time 600 --retry 2 "$CSV_URL" -o data.csv
+      - run: python train.py data.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: results/metrics.json
