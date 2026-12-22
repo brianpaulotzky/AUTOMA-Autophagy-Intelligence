@@ -24,6 +24,27 @@ jobs:
       - run: python simulate.py && python train.py synthetic.csv
       - run: |
           python -c 'import json; d=json.load(open("results/metrics.json")); d["data_source"]="synthetic"; json.dump(d,open("site/metrics.json","w"),indent=2)'
+      - name: Verify permanent dark mode and single-block palette
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          python -m http.server 8765 --directory site &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser=p.chromium.launch()
+              for mode in ["light","dark"]:
+                  page=browser.new_page(color_scheme=mode,viewport={"width":390,"height":844})
+                  page.goto("http://localhost:8765",wait_until="networkidle")
+                  page.wait_for_selector("#shap > div")
+                  for selector in ["html","body"]:
+                      assert page.locator(selector).evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(11, 16, 36)"
+                  assert page.locator("h1").evaluate("(e)=>getComputedStyle(e).color")=="rgb(163, 230, 53)"
+                  assert page.locator("#shap > div").evaluate_all("(es)=>[...new Set(es.map(e=>getComputedStyle(e).backgroundColor))].sort()")==sorted(["rgb(167, 139, 250)","rgb(251, 191, 36)","rgb(251, 113, 133)","rgb(52, 211, 153)"])
+                  assert page.locator("section").evaluate_all("(es)=>es.every(e=>getComputedStyle(e).backgroundColor==='rgb(23, 29, 56)')")
+                  page.close()
+              browser.close()
+          PY
       - run: python report.py
       - uses: actions/upload-artifact@v4
         with:
