@@ -11,7 +11,7 @@ AUTOMA is an end-to-end research engineering platform for forecasting next-hour 
 <!-- BENCHMARK:START -->
 ## Latest synthetic benchmark
 
-[Benchmark workflow](https://github.com/brianpaulotzky/AUTOMA-Autophagy-Intelligence/actions/runs/51166717901)
+[Benchmark workflow](https://github.com/brianpaulotzky/AUTOMA-Autophagy-Intelligence/actions/runs/51167991550)
 
 | Metric | Result |
 |---|---:|
@@ -20,7 +20,7 @@ AUTOMA is an end-to-end research engineering platform for forecasting next-hour 
 | Average precision / ROC-AUC | 0.9471 / 0.9913 |
 | Alert precision / recall | 88.25% / 89.50% |
 | F1 | 0.8887 |
-| Tuning / SHAP seconds | 12.73 / 2.40 |
+| Tuning / SHAP seconds | 20.56 / 4.10 |
 
 ![Forecast RMSE](docs/forecast-rmse.svg)
 
