@@ -22,6 +22,13 @@ jobs:
           python-version: '3.11'
       - run: pip install pandas==2.2.3 scikit-learn==1.6.1 numpy==2.2.3 xgboost==2.1.4
       - run: python simulate.py && python train.py synthetic.csv
+      - name: Generate observation sample
+        run: |
+          python - <<'PY'
+          import csv,json,random
+          r=random.Random(42).sample(list(csv.DictReader(open('synthetic.csv'))),500)
+          json.dump([[int(v['hour']),float(v['activity']),v['gene']] for v in r],open('site/portfolio-sample.json','w'))
+          PY
       - run: |
           python -c 'import json; d=json.load(open("results/metrics.json")); d["data_source"]="synthetic"; json.dump(d,open("site/metrics.json","w"),indent=2)'
       - name: Verify permanent dark mode and single-block palette
@@ -36,6 +43,7 @@ jobs:
               for mode in ["light","dark"]:
                   page=browser.new_page(color_scheme=mode,viewport={"width":390,"height":844})
                   page.goto("http://localhost:8765",wait_until="networkidle")
+                  page.wait_for_selector('#portfolio-points circle', timeout=60000)
                   page.wait_for_selector("#shap > div")
                   for selector in ["html","body"]:
                       assert page.locator(selector).evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(11, 16, 36)"
